@@ -875,70 +875,143 @@ class PharisLearningTracker:
         self.draw_time_chart()
     
     def draw_heatmap(self):
-        """Draw learning heatmap calendar"""
+        """Draw GitHub-style learning heatmap calendar"""
         self.heatmap_canvas.delete("all")
         
-        # Get learning data for last 12 weeks
+        # Get canvas dimensions
+        canvas_width = self.heatmap_canvas.winfo_width()
+        if canvas_width <= 1:
+            canvas_width = 800  # Default width if not yet rendered
+        
+        # Extended period - full year
         now = datetime.now()
-        weeks_back = 12
+        weeks_back = 52  # Full year
         start_date = now - timedelta(weeks=weeks_back)
+        
+        # Adjust start_date to begin on a Sunday (GitHub style)
+        days_to_subtract = (start_date.weekday() + 1) % 7
+        start_date = start_date - timedelta(days=days_to_subtract)
         
         # Create date-wise learning time mapping
         learning_by_date = {}
         for session in self.learning_sessions:
             session_date = datetime.fromisoformat(session.get('date', '1900-01-01')).date()
-            if session_date >= start_date.date():
-                date_str = session_date.isoformat()
-                if date_str not in learning_by_date:
-                    learning_by_date[date_str] = 0
-                learning_by_date[date_str] += session.get('duration', 0)
+            date_str = session_date.isoformat()
+            if date_str not in learning_by_date:
+                learning_by_date[date_str] = 0
+            learning_by_date[date_str] += session.get('duration', 0)
         
-        # Draw heatmap
-        cell_size = 12
+        # Heatmap settings
+        cell_size = 11
         padding = 2
-        start_x = 30
-        start_y = 20
         
-        # Days of week labels
-        days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
-        for i, day in enumerate(days):
-            self.heatmap_canvas.create_text(10, start_y + i * (cell_size + padding) + cell_size//2, 
-                                          text=day, font=('Arial', 8), anchor='e')
+        # Calculate total heatmap width
+        heatmap_width = weeks_back * (cell_size + padding)
         
-        # Draw cells
+        # Center the heatmap
+        start_x = max(80, (canvas_width - heatmap_width) // 2)
+        start_y = 40
+        
+        # Month labels at the top
+        months_drawn = set()
+        for week in range(weeks_back):
+            week_start = start_date + timedelta(weeks=week)
+            month_name = week_start.strftime("%b")
+            year = week_start.year
+            
+            # Only draw month label once per month and if it's the first week of the month
+            if week_start.day <= 7 and f"{month_name}-{year}" not in months_drawn:
+                x_pos = start_x + week * (cell_size + padding)
+                self.heatmap_canvas.create_text(x_pos, start_y - 25, 
+                                              text=f"{month_name}", 
+                                              font=('Arial', 9), anchor='w', 
+                                              fill=self.colors['dark'])
+                months_drawn.add(f"{month_name}-{year}")
+        
+        # Days of week labels (GitHub style - only show Mon, Wed, Fri)
+        day_labels = ['', 'Mon', '', 'Wed', '', 'Fri', '']
+        for i, day_label in enumerate(day_labels):
+            if day_label:
+                y_pos = start_y + i * (cell_size + padding) + cell_size // 2
+                self.heatmap_canvas.create_text(start_x - 25, y_pos, 
+                                              text=day_label, font=('Arial', 9), 
+                                              anchor='e', fill=self.colors['dark'])
+        
+        # Draw heatmap cells
         for week in range(weeks_back):
             for day in range(7):
                 current_date = start_date + timedelta(weeks=week, days=day)
                 date_str = current_date.date().isoformat()
+                
+                # Skip future dates
+                if current_date.date() > now.date():
+                    continue
                 
                 x = start_x + week * (cell_size + padding)
                 y = start_y + day * (cell_size + padding)
                 
                 # Determine color intensity based on learning time
                 learning_time = learning_by_date.get(date_str, 0)
-                if learning_time == 0:
-                    color = '#f0f0f0'
-                elif learning_time < 60:  # < 1 hour
-                    color = '#c6e48b'
-                elif learning_time < 120:  # < 2 hours
-                    color = '#7bc96f'
-                elif learning_time < 180:  # < 3 hours
-                    color = '#239a3b'
-                else:  # 3+ hours
-                    color = '#196127'
                 
-                self.heatmap_canvas.create_rectangle(x, y, x + cell_size, y + cell_size, 
-                                                   fill=color, outline='white', width=1)
+                # GitHub-style green color scheme
+                if learning_time == 0:
+                    color = '#ebedf0'  # Light gray for no activity
+                elif learning_time < 45:  # < 45 minutes
+                    color = '#9be9a8'  # Light green
+                elif learning_time < 90:  # < 1.5 hours
+                    color = '#40c463'  # Medium green
+                elif learning_time < 150:  # < 2.5 hours
+                    color = '#30a14e'  # Dark green
+                else:  # 2.5+ hours
+                    color = '#216e39'  # Very dark green
+                
+                # Create cell with hover tooltip effect
+                cell = self.heatmap_canvas.create_rectangle(x, y, x + cell_size, y + cell_size, 
+                                                          fill=color, outline='rgba(255,255,255,0.1)', width=1)
+                
+                # Add tooltip data (stored for potential hover effects)
+                hours = learning_time / 60
+                tooltip_text = f"{current_date.strftime('%b %d, %Y')}: {hours:.1f} hours"
         
-        # Legend
-        legend_x = start_x + weeks_back * (cell_size + padding) + 20
-        self.heatmap_canvas.create_text(legend_x, start_y, text="Less", font=('Arial', 8), anchor='w')
-        legend_colors = ['#f0f0f0', '#c6e48b', '#7bc96f', '#239a3b', '#196127']
+        # Legend at the bottom (GitHub style)
+        legend_y = start_y + 7 * (cell_size + padding) + 30
+        legend_start_x = start_x + heatmap_width - 140  # Align to right side
+        
+        # "Less" label
+        self.heatmap_canvas.create_text(legend_start_x - 30, legend_y + cell_size//2, 
+                                      text="Less", font=('Arial', 9), 
+                                      anchor='e', fill=self.colors['dark'])
+        
+        # Legend color squares
+        legend_colors = ['#ebedf0', '#9be9a8', '#40c463', '#30a14e', '#216e39']
         for i, color in enumerate(legend_colors):
-            self.heatmap_canvas.create_rectangle(legend_x + 30 + i * 15, start_y - 5, 
-                                               legend_x + 30 + i * 15 + 12, start_y + 7, 
-                                               fill=color, outline='white')
-        self.heatmap_canvas.create_text(legend_x + 30 + 5 * 15 + 15, start_y, text="More", font=('Arial', 8), anchor='w')
+            x_pos = legend_start_x + i * (cell_size + 2)
+            self.heatmap_canvas.create_rectangle(x_pos, legend_y, 
+                                               x_pos + cell_size, legend_y + cell_size, 
+                                               fill=color, outline='rgba(255,255,255,0.1)', width=1)
+        
+        # "More" label
+        self.heatmap_canvas.create_text(legend_start_x + 5 * (cell_size + 2) + 10, 
+                                      legend_y + cell_size//2, 
+                                      text="More", font=('Arial', 9), 
+                                      anchor='w', fill=self.colors['dark'])
+        
+        # Summary stats below legend
+        total_sessions = len(self.learning_sessions)
+        if total_sessions > 0:
+            total_hours = sum(s.get('duration', 0) for s in self.learning_sessions) / 60
+            active_days = len(learning_by_date)
+            
+            stats_text = f"{total_sessions} learning sessions in the past year • {active_days} active days • {total_hours:.1f} total hours"
+            self.heatmap_canvas.create_text(start_x, legend_y + 30, 
+                                          text=stats_text, font=('Arial', 9), 
+                                          anchor='w', fill=self.colors['dark'])
+        
+        # Title
+        self.heatmap_canvas.create_text(canvas_width // 2, 15, 
+                                      text="Learning Activity", 
+                                      font=('Arial', 14, 'bold'), 
+                                      fill=self.colors['dark'])
     
     def draw_progress_bars(self):
         """Draw progress bars for each skill category"""
